@@ -1,0 +1,365 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+<title>Snake Chaos - Versão Estável</title>
+<style>
+/* =========================================
+RESET & BASE
+========================================= */
+*{ margin:0; padding:0; box-sizing:border-box; font-family: sans-serif; -webkit-tap-highlight-color: transparent; }
+body{ 
+    width:100%; height:100vh; overflow:hidden; 
+    display:flex; justify-content:center; align-items:center; 
+    background: #020617; color:white; touch-action: none;
+}
+.game-container{
+    position:relative; width: 95vw; max-width: 500px;
+    padding:15px; border-radius:20px;
+    background: #1e293b; border: 2px solid #334155;
+    text-align: center;
+}
+.header{ display:flex; justify-content:space-between; margin-bottom:10px; }
+.card{ background: #0f172a; padding:8px; border-radius:10px; flex: 1; margin: 0 5px; border: 1px solid #38bdf8; }
+.card span { color: #facc15; font-weight: bold; }
+canvas{ 
+    background: #000; border: 3px solid #334155; border-radius:10px; 
+    width: 100%; height: auto; display: block; image-rendering: pixelated;
+}
+
+/* =========================================
+MODAL DE PERGUNTAS
+========================================= */
+.modal{
+    position:fixed; inset:0; background: rgba(0,0,0,0.95);
+    display:none; justify-content:center; align-items:center; z-index:1000;
+}
+.modal.active{ display:flex; }
+.modal-content{ background: #1e293b; padding:20px; border-radius:20px; width: 90%; max-width: 400px; border: 2px solid #38bdf8; text-align: center;}
+.options{ display:grid; gap:10px; margin-top:20px; }
+.option-btn{ padding:15px; border:none; border-radius:10px; color:white; font-weight:bold; background: #2563eb; cursor: pointer; transition: 0.2s;}
+.option-btn:active { transform: scale(0.95); }
+
+/* =========================================
+OVERLAY DE FIM DE JOGO / VITÓRIA
+========================================= */
+.overlay{
+    position:fixed; inset:0; background: rgba(0,0,0,0.95);
+    display:none; flex-direction:column; justify-content:center; align-items:center; z-index:2000; text-align: center; padding: 20px;
+}
+.overlay.active{ display:flex; }
+#statusTitle { font-size: 3rem; margin-bottom: 10px; }
+#statusText { font-size: 1.2rem; color: #cbd5e1; margin-bottom: 20px; line-height: 1.5; }
+
+.senha-destaque {
+    display: inline-block;
+    margin-top: 15px;
+    padding: 15px 30px;
+    background: #facc15;
+    color: #000;
+    font-weight: 900;
+    font-size: 2.5rem;
+    border-radius: 10px;
+    letter-spacing: 3px;
+}
+
+#overlayBtn {
+    padding:15px 30px; border:none; border-radius:10px; background:#38bdf8; color: #000; font-weight:bold; font-size: 1.1rem; cursor: pointer;
+}
+
+#countdown{
+    position:fixed; inset:0; display:flex; justify-content:center; align-items:center;
+    font-size:6rem; font-weight: 900; color:#38bdf8; z-index:5000; pointer-events:none; opacity: 0;
+}
+</style>
+</head>
+<body>
+
+<div id="countdown"></div>
+
+<div class="game-container">
+    <div class="header">
+        <div class="card">Pts: <span id="scoreText">0</span></div>
+        <div class="card">Meta: <span>300</span></div>
+    </div>
+    <canvas id="game" width="400" height="400"></canvas>
+    <p style="font-size: 0.7rem; margin-top: 10px; color: #64748b;">Arraste ou use as setas para guiar a cobra</p>
+</div>
+
+<div class="modal" id="questionModal">
+    <div class="modal-content">
+        <h2 id="questionText" style="font-size: 1.1rem;">?</h2>
+        <div class="options" id="optionsContainer"></div>
+    </div>
+</div>
+
+<div class="overlay" id="overlay">
+    <h1 id="statusTitle">FIM</h1>
+    <p id="statusText"></p>
+    <button id="overlayBtn" onclick="location.reload()">TENTAR DE NOVO</button>
+</div>
+
+<script>
+class SnakeChaos {
+    constructor(){
+        this.canvas = document.getElementById("game");
+        this.ctx = this.canvas.getContext("2d");
+        this.grid = 20;
+        this.score = 0;
+        this.speed = 160; 
+        this.gameRunning = false;
+        
+        // Cobra inicial
+        this.snake = [{x: 160, y: 200}, {x: 140, y: 200}, {x: 120, y: 200}];
+        this.dx = this.grid;
+        this.dy = 0;
+        
+        this.obstacles = [];
+        this.createObstacles();
+        this.food = this.randomPosition();
+        this.magicBox = null;
+        
+        this.questions = [
+            { q: "Qual tag cria um link?", o: ["<a>", "<div>", "<link>"], c: "<a>" },
+            { q: "CSS serve para?", o: ["Estilo", "Dados", "Lógica"], c: "Estilo" },
+            { q: "O que significa HTML?", o: ["HyperText Markup Language", "High Tech Multi Language"], c: "HyperText Markup Language" },
+            { q: "Símbolo de ID no CSS?", o: ["#", ".", "@"], c: "#" },
+            { q: "Qual comando JS mostra algo no console?", o: ["console.log()", "print()", "show()"], c: "console.log()" },
+            { q: "Qual tag é para títulos grandes?", o: ["<h1>", "<p>", "<span>"], c: "<h1>" },
+            { q: "Como fechar uma tag?", o: ["</tag>", "<tag>", "\\tag"], c: "</tag>" },
+            { q: "Qual cor é #000000?", o: ["Preto", "Branco", "Azul"], c: "Preto" },
+            { q: "JS é executado no...", o: ["Navegador", "Monitor", "Excel"], c: "Navegador" },
+            { q: "Tag para imagens?", o: ["<img>", "<pic>", "<src>"], c: "<img>" }
+        ];
+
+        this.init();
+    }
+
+    createObstacles(){
+        for(let i=0; i<20; i++) {
+            let obs = {
+                x: Math.floor(Math.random() * (this.canvas.width / this.grid)) * this.grid,
+                y: Math.floor(Math.random() * (this.canvas.height / this.grid)) * this.grid
+            };
+            // Evita área da cobra
+            if(obs.x < 220 && obs.y > 180 && obs.y < 220) i--;
+            else this.obstacles.push(obs);
+        }
+    }
+
+    init(){
+        // Controles Teclado
+        window.addEventListener("keydown", e => this.changeDirection(e.key));
+
+        // Controles Touch
+        let tsX = 0, tsY = 0;
+        document.addEventListener("touchstart", e => {
+            tsX = e.touches[0].clientX;
+            tsY = e.touches[0].clientY;
+        }, {passive: false});
+
+        document.addEventListener("touchend", e => {
+            let dx = e.changedTouches[0].clientX - tsX;
+            let dy = e.changedTouches[0].clientY - tsY;
+            if(Math.abs(dx) > Math.abs(dy)) {
+                if(Math.abs(dx) > 20) this.changeDirection(dx > 0 ? "ArrowRight" : "ArrowLeft");
+            } else {
+                if(Math.abs(dy) > 20) this.changeDirection(dy > 0 ? "ArrowDown" : "ArrowUp");
+            }
+        });
+
+        // Desenho inicial forçado
+        this.draw(); 
+        
+        this.startCountdown(() => {
+            this.gameRunning = true;
+            this.gameLoop();
+        });
+
+        setInterval(() => {
+            if(this.gameRunning && !this.magicBox) this.magicBox = this.randomPosition();
+        }, 12000);
+    }
+
+    startCountdown(cb){
+        const el = document.getElementById("countdown");
+        let count = 3; el.style.opacity = "1";
+        const itv = setInterval(() => {
+            el.innerText = count > 0 ? count : "GO!";
+            if(count < 0) { clearInterval(itv); el.style.opacity = "0"; cb(); }
+            count--;
+        }, 800);
+    }
+
+    randomPosition(){
+        let pos;
+        let isOccupied = true;
+        while(isOccupied) {
+            pos = {
+                x: Math.floor(Math.random() * (this.canvas.width / this.grid)) * this.grid,
+                y: Math.floor(Math.random() * (this.canvas.height / this.grid)) * this.grid
+            };
+            isOccupied = this.obstacles.some(o => o.x === pos.x && o.y === pos.y);
+        }
+        return pos;
+    }
+
+    changeDirection(key){
+        if(key === "ArrowUp" && this.dy === 0) { this.dx = 0; this.dy = -this.grid; }
+        if(key === "ArrowDown" && this.dy === 0) { this.dx = 0; this.dy = this.grid; }
+        if(key === "ArrowLeft" && this.dx === 0) { this.dx = -this.grid; this.dy = 0; }
+        if(key === "ArrowRight" && this.dx === 0) { this.dx = this.grid; this.dy = 0; }
+    }
+
+    gameLoop(){
+        if(!this.gameRunning) return;
+        this.update();
+        this.draw();
+        setTimeout(() => requestAnimationFrame(() => this.gameLoop()), this.speed);
+    }
+
+    endGame(win) {
+        this.gameRunning = false;
+        const overlay = document.getElementById("overlay");
+        const title = document.getElementById("statusTitle");
+        const text = document.getElementById("statusText");
+        const btn = document.getElementById("overlayBtn");
+
+        if (win) {
+            title.innerText = "🏆 VITÓRIA!";
+            title.style.color = "#22c55e"; // Verde
+            text.innerHTML = `Você dominou a serpente!<br><br>O seu último código de acesso é:<br><span class="senha-destaque">LOGICA77</span>`;
+            btn.innerText = "JOGAR NOVAMENTE";
+            btn.style.background = "#22c55e";
+        } else {
+            title.innerText = "💀 FIM DE JOGO";
+            title.style.color = "#ef4444"; // Vermelho
+            text.innerHTML = `Você bateu! Pontuação final: <strong>${this.score}</strong>.<br>Faltaram ${300 - this.score} pontos para a meta.`;
+            btn.innerText = "TENTAR DE NOVO";
+            btn.style.background = "#ef4444";
+            btn.style.color = "#fff";
+        }
+        
+        overlay.classList.add("active");
+    }
+
+    update(){
+        const head = { x: this.snake[0].x + this.dx, y: this.snake[0].y + this.dy };
+
+        // Colisões
+        if(head.x < 0 || head.x >= this.canvas.width || head.y < 0 || head.y >= this.canvas.height ||
+           this.snake.some(p => p.x === head.x && p.y === head.y) ||
+           this.obstacles.some(o => o.x === head.x && o.y === head.y)) {
+            this.endGame(false);
+            return;
+        }
+
+        this.snake.unshift(head);
+
+        // Comer maçã
+        if(head.x === this.food.x && head.y === this.food.y) {
+            this.score += 10;
+            document.getElementById("scoreText").innerText = this.score;
+            this.food = this.randomPosition();
+            
+            // Checar Vitória
+            if(this.score >= 300) { 
+                this.endGame(true);
+            }
+        } else {
+            this.snake.pop();
+        }
+
+        // Comer Caixa Mágica (Pergunta)
+        if(this.magicBox && head.x === this.magicBox.x && head.y === this.magicBox.y) {
+            this.magicBox = null;
+            this.openQuestion();
+        }
+    }
+
+    draw(){
+        // Fundo
+        this.ctx.fillStyle = "black";
+        this.ctx.fillRect(0, 0, this.canvas.width, this.canvas.height);
+
+        // Grade sutil
+        this.ctx.strokeStyle = "#111";
+        for(let i=0; i<this.canvas.width; i+=this.grid) {
+            this.ctx.beginPath(); this.ctx.moveTo(i,0); this.ctx.lineTo(i,400); this.ctx.stroke();
+            this.ctx.beginPath(); this.ctx.moveTo(0,i); this.ctx.lineTo(400,i); this.ctx.stroke();
+        }
+
+        // Obstáculos
+        this.ctx.fillStyle = "#475569";
+        this.obstacles.forEach(o => this.ctx.fillRect(o.x+1, o.y+1, this.grid-2, this.grid-2));
+
+        // Comida
+        this.ctx.fillStyle = "#ef4444";
+        this.ctx.fillRect(this.food.x+2, this.food.y+2, this.grid-4, this.grid-4);
+
+        // Pergunta
+        if(this.magicBox) {
+            this.ctx.fillStyle = "#facc15";
+            this.ctx.fillRect(this.magicBox.x+2, this.magicBox.y+2, this.grid-4, this.grid-4);
+        }
+
+        // Cobra
+        this.snake.forEach((p, i) => {
+            this.ctx.fillStyle = i === 0 ? "#22c55e" : "#16a34a";
+            this.ctx.fillRect(p.x, p.y, this.grid-1, this.grid-1);
+            
+            // Olhinhos
+            if(i === 0) {
+                this.ctx.fillStyle = "white";
+                if(this.dx > 0) { // Direita
+                    this.ctx.fillRect(p.x+12, p.y+4, 4, 4); this.ctx.fillRect(p.x+12, p.y+12, 4, 4);
+                } else if(this.dx < 0) { // Esquerda
+                    this.ctx.fillRect(p.x+4, p.y+4, 4, 4); this.ctx.fillRect(p.x+4, p.y+12, 4, 4);
+                } else if(this.dy < 0) { // Cima
+                    this.ctx.fillRect(p.x+4, p.y+4, 4, 4); this.ctx.fillRect(p.x+12, p.y+4, 4, 4);
+                } else { // Baixo
+                    this.ctx.fillRect(p.x+4, p.y+12, 4, 4); this.ctx.fillRect(p.x+12, p.y+12, 4, 4);
+                }
+            }
+        });
+    }
+
+    openQuestion(){
+        this.gameRunning = false;
+        const modal = document.getElementById("questionModal");
+        const q = this.questions[Math.floor(Math.random()*this.questions.length)];
+        document.getElementById("questionText").innerText = q.q;
+        const container = document.getElementById("optionsContainer");
+        container.innerHTML = "";
+        modal.classList.add("active");
+
+        q.o.forEach(opt => {
+            const btn = document.createElement("button");
+            btn.className = "option-btn";
+            btn.innerText = opt;
+            btn.onclick = () => {
+                modal.classList.remove("active");
+                if(opt === q.c) { 
+                    this.score += 30; 
+                    this.speed = Math.max(80, this.speed - 10); 
+                }
+                document.getElementById("scoreText").innerText = this.score;
+                
+                // Checar vitória após responder a pergunta
+                if(this.score >= 300) {
+                    this.endGame(true);
+                } else {
+                    this.startCountdown(() => { this.gameRunning = true; this.gameLoop(); });
+                }
+            };
+            container.appendChild(btn);
+        });
+    }
+}
+
+// Inicia ao carregar a janela
+window.onload = () => { new SnakeChaos(); };
+</script>
+</body>
+</html>
